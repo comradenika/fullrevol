@@ -1,0 +1,46 @@
+{
+  "name": "revolution-valdoria",
+  "version": "0.0.7",
+  "description": "Триумф революции — Валдория в огне",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "node build-pack.js",
+    "build": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder"
+  },
+  "build": {
+    "appId": "com.revol.valdoria",
+    "productName": "Революция — Валдория в огне",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        { "target": "zip",  "arch": "x64" },
+        { "target": "dir",  "arch": "x64" }
+      ],
+      "sign": null
+    },
+    "nsis": {
+      "oneClick": true,
+      "installerLanguages": [
+        "ru_RU"
+      ],
+      "language": "1049"
+    },
+    "files": [
+      "index.html",
+      "main.js",
+      "css/**",
+      "js/**",
+      "fonts/**",
+      "images/**"
+    ]
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^29.0.0",
+    "electron-builder": "^24.0.0"
+  }
+}

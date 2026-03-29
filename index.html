@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Триумф революции — Валдория в огне</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ===== INTRO SCREEN ===== -->
+<div id="intro-screen" class="screen active">
+  <div class="intro-bg"></div>
+  <div class="intro-content">
+    <div class="intro-logo">
+      <span class="logo-rev">РЕ</span><span class="logo-vol">ВО</span><span class="logo-lu">ЛЮ</span><span class="logo-tsi">ЦИЯ</span>
+    </div>
+    <div class="intro-subtitle">ВАЛДОРИЯ В ОГНЕ</div>
+    <div class="intro-desc">
+      Страна на краю. Авторитарный режим держится силой страха.<br>
+      Революция разгорается в провинциях. Вы — её голос, душа и рука.<br>
+      <em>История не простит нерешительных.</em>
+    </div>
+    <div class="intro-buttons">
+      <button class="btn-primary" onclick="UI.showDifficultyScreen()">НАЧАТЬ ИГРУ</button>
+      <button class="btn-load" onclick="UI.showLoadModal()">ЗАГРУЗИТЬ</button>
+      <button class="btn-secondary btn-heroes" onclick="document.getElementById('credits-overlay').style.display='flex'">🎖 ГЕРОИ ПРОЕКТА</button>
+    </div>
+    <div class="intro-version">v0.0.7 beta</div>
+    <div style="position:absolute;bottom:14px;right:18px;font-size:10px;color:#333;font-family:monospace;letter-spacing:.1em">
+      F3 — Редактор карты
+    </div>
+  </div>
+</div>
+
+<!-- ===== MAP EDITOR SCREEN (F3 from main menu) ===== -->
+<div id="editor-screen" class="screen">
+  <div class="ed-topbar">
+    <span class="ed-brand">✏ РЕДАКТОР КАРТЫ — Валдория</span>
+    <div class="ed-tools" id="ed-tools">
+      <button class="ed-tool active" data-tool="select"      onclick="MainEditor.setTool('select')"      title="Выбор/перемещение вершин [S]">↖ ВЫБОР</button>
+      <button class="ed-tool"        data-tool="add-city"   onclick="MainEditor.setTool('add-city')"   title="Добавить город кликом по провинции [C]">🏙 ГОРОД</button>
+      <button class="ed-tool"        data-tool="front-line" onclick="MainEditor.setTool('front-line')" title="Редактировать линию фронта [F]">⚔ ФРОНТ</button>
+      <button class="ed-tool"        data-tool="new-prov"   onclick="MainEditor.setTool('new-prov')"   title="Создать новую провинцию [P]">🗺 ПРОВИНЦИЯ</button>
+    </div>
+    <div class="ed-actions">
+      <button class="ed-btn ed-gold" onclick="MainEditor.apply()">▶ ПРИМЕНИТЬ</button>
+      <button class="ed-btn ed-grey" onclick="MainEditor.resetAll()">↺ СБРОС</button>
+      <button class="ed-btn ed-back" onclick="MainEditor.back()">← ГЛАВНОЕ МЕНЮ</button>
+    </div>
+  </div>
+  <div class="ed-body">
+    <!-- Sidebar -->
+    <div class="ed-sidebar">
+      <div class="ed-stabs">
+        <button class="ed-stab active" id="ed-stab-prov"   onclick="MainEditor.showTab('provinces')">ПРОВ.</button>
+        <button class="ed-stab"        id="ed-stab-cities" onclick="MainEditor.showTab('cities')">ГОРОДА</button>
+        <button class="ed-stab"        id="ed-stab-front"  onclick="MainEditor.showTab('front')">ФРОНТ</button>
+      </div>
+      <div id="ed-sidebar-content" class="ed-sidebar-content"></div>
+    </div>
+
+    <!-- Map -->
+    <div class="ed-map-wrap" id="ed-map-wrap">
+      <svg id="ed-svg" viewBox="0 0 800 520" xmlns="http://www.w3.org/2000/svg">
+        <defs id="ed-defs"></defs>
+        <rect id="ed-bg" width="800" height="520" fill="#0c1020"/>
+        <g id="ed-prov-group"></g>
+        <g id="ed-labels-group"></g>
+        <g id="ed-cities-layer"></g>
+        <g id="ed-front-layer"></g>
+        <g id="ed-vertex-layer"></g>
+        <g id="ed-newprov-layer"></g>
+      </svg>
+      <div id="ed-status-bar" class="ed-status-bar">
+        Инструмент: <span id="ed-tool-name">ВЫБОР</span> &ensp;|&ensp;
+        Провинций: <span id="ed-prov-count">0</span> &ensp;|&ensp;
+        Городов: <span id="ed-city-count">0</span>
+      </div>
+    </div>
+
+    <!-- Properties panel -->
+    <div class="ed-props-panel" id="ed-props-panel">
+      <div class="ed-props-empty">
+        Выберите провинцию<br><br>
+        <span style="color:#333;font-size:9px;line-height:1.9">
+          🟡 Вершина — drag перемещение<br>
+          ПКМ вершины — удалить<br>
+          ★ на ребре — добавить вершину<br>
+          Ctrl+Z — отменить<br>
+          Del — удалить вершину<br>
+          ↑↓←→ — сдвинуть вершину
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DIFFICULTY SCREEN ===== -->
+<div id="difficulty-screen" class="screen">
+  <div class="diff-panel">
+    <h2>ВЫБЕРИТЕ РЕЖИМ</h2>
+    <div class="diff-options">
+      <div class="diff-card" onclick="UI.startGame('casual')">
+        <div class="diff-name">НАРОДНЫЙ</div>
+        <div class="diff-desc">Меньше давления со стороны режима, больше ресурсов, медленнее ИИ. Для знакомства с игрой.</div>
+        <div class="diff-tag casual">CASUAL</div>
+      </div>
+      <div class="diff-card recommended" onclick="UI.startGame('normal')">
+        <div class="diff-name">РЕВОЛЮЦИОНЕР</div>
+        <div class="diff-desc">Сбалансированные условия. Режим активен. Именно здесь история делается.</div>
+        <div class="diff-tag normal">NORMAL ★</div>
+      </div>
+      <div class="diff-card" onclick="UI.startGame('hard')">
+        <div class="diff-name">ДИКТАТУРА</div>
+        <div class="diff-desc">Режим беспощаден. Редкие события, сильное правительство. Только для опытных.</div>
+        <div class="diff-tag hard">HARD</div>
+      </div>
+    </div>
+    <button class="btn-back" onclick="UI.showScreen('intro-screen')">← НАЗАД</button>
+  </div>
+</div>
+
+<!-- ===== MAIN GAME SCREEN ===== -->
+<div id="game-screen" class="screen">
+
+  <!-- TOP BAR -->
+  <div id="top-bar">
+    <div class="top-logo">РЕВОЛЮЦИЯ</div>
+    <div id="resources-panel">
+      <div class="res-item" id="res-stability" title="Стабильность — народный дух, единство и воля революции к победе">
+        <span class="res-icon">⚖</span>
+        <span class="res-label">СТАБИЛЬНОСТЬ</span>
+        <span class="res-value" id="val-stability">55</span>
+        <div class="res-bar"><div class="res-fill stability-fill" id="bar-stability"></div></div>
+      </div>
+      <div class="res-item" id="res-military" title="Военная Сила — дивизии, партизаны, вооружение">
+        <span class="res-icon">⚔️</span>
+        <span class="res-label">АРМИЯ</span>
+        <span class="res-value" id="val-military">120</span>
+        <div class="res-bar"><div class="res-fill military-fill" id="bar-military"></div></div>
+      </div>
+      <div class="res-item" id="res-equipment" title="Оснащённость — наличие оружия и снаряжения">
+        <span class="res-icon">🔫</span>
+        <span class="res-label">ОСНАЩЕНИЕ</span>
+        <span class="res-value" id="val-equipment">50%</span>
+        <div class="res-bar"><div class="res-fill equipment-fill" id="bar-equipment"></div></div>
+      </div>
+      <div class="res-item" id="res-quality" title="Качество — профессионализм и боевые навыки армии">
+        <span class="res-icon">⭐</span>
+        <span class="res-label">КАЧЕСТВО</span>
+        <span class="res-value" id="val-quality">40%</span>
+        <div class="res-bar"><div class="res-fill quality-fill" id="bar-quality"></div></div>
+      </div>
+      <div class="res-item" id="res-treasury" title="Казна — абстрактный показатель финансового состояния революции">
+        <span class="res-icon">💰</span>
+        <span class="res-label">КАЗНА</span>
+        <span class="res-value" id="val-treasury" style="font-size:10px;letter-spacing:-0.02em">Среднее</span>
+        <div class="res-bar"><div class="res-fill treasury-fill" id="bar-treasury"></div></div>
+      </div>
+      <div class="res-item" id="res-international" title="Международная Поддержка — поставки, интербригады, санкции">
+        <span class="res-icon">🌍</span>
+        <span class="res-label">МЕЖ.ПДДР</span>
+        <span class="res-value" id="val-international">40</span>
+        <div class="res-bar"><div class="res-fill international-fill" id="bar-international"></div></div>
+      </div>
+    </div>
+    <div id="economy-bar">
+      <div class="eco-item" id="eco-iron" title="Железо — необходимо для производства">
+        <span class="eco-icon">⚙</span>
+        <span class="eco-label">ЖЕЛЕЗО</span>
+        <span class="eco-val" id="val-eco-iron">0</span>
+        <div class="eco-bar"><div class="eco-fill iron-fill" id="bar-eco-iron"></div></div>
+      </div>
+      <div class="eco-item" id="eco-coal" title="Уголь — топливо для заводов и отопления">
+        <span class="eco-icon">🖤</span>
+        <span class="eco-label">УГОЛЬ</span>
+        <span class="eco-val" id="val-eco-coal">0</span>
+        <div class="eco-bar"><div class="eco-fill coal-fill" id="bar-eco-coal"></div></div>
+      </div>
+      <div class="eco-item" id="eco-food" title="Продовольствие — пшеница, рыба, провизия">
+        <span class="eco-icon">🌾</span>
+        <span class="eco-label">ЕДА</span>
+        <span class="eco-val" id="val-eco-food">0</span>
+        <div class="eco-bar"><div class="eco-fill food-fill" id="bar-eco-food"></div></div>
+      </div>
+      <div class="eco-item" id="eco-goods" title="ТНП — товары народного потребления: одежда, лекарства, мебель">
+        <span class="eco-icon">📦</span>
+        <span class="eco-label">ТНП</span>
+        <span class="eco-val" id="val-eco-goods">0</span>
+        <div class="eco-bar"><div class="eco-fill goods-fill" id="bar-eco-goods"></div></div>
+      </div>
+    </div>
+    <div id="time-controls">
+      <span id="game-date">1 Янв. 1920</span>
+      <div class="speed-buttons">
+        <button class="sp-btn" onclick="Game.setSpeed(0)" id="sp-0" title="Пауза">⏸</button>
+        <button class="sp-btn active" onclick="Game.setSpeed(1)" id="sp-1" title="Медленно">▶</button>
+        <button class="sp-btn" onclick="Game.setSpeed(2)" id="sp-2" title="Средне">▶▶</button>
+        <button class="sp-btn" onclick="Game.setSpeed(3)" id="sp-3" title="Быстро">▶▶▶</button>
+        <button class="sp-btn" onclick="Game.setSpeed(4)" id="sp-4" title="Очень быстро">⚡</button>
+      </div>
+      <button class="btn-save" onclick="UI.showSaveModal()" title="Сохранить">💾</button>
+      <button class="btn-stats" onclick="UI.showStatsPanel()" title="Статистика государства">📊</button>
+      <button class="btn-state" onclick="UI.showStatsPanel('build')" title="Государство: строительство и экономика">🏛</button>
+      <button class="btn-army" onclick="UI.showStatsPanel('army')" title="Военная вкладка">🪖</button>
+      <button class="btn-dev-toggle" id="btn-dev-toggle" onclick="DevMode.toggle()" title="Меню разработчика (F3)">DEV</button>
+      <button class="btn-menu" onclick="UI.showMenu()" title="Меню">☰</button>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <div id="main-content">
+
+    <!-- LEFT PANEL: Events/Missions -->
+    <div id="left-panel">
+      <div class="panel-header">СОБЫТИЯ & МИССИИ</div>
+      <div id="events-list"></div>
+      <div class="panel-header" style="margin-top:10px">АКТИВНЫЕ ЭФФЕКТЫ</div>
+      <div id="active-effects"></div>
+    </div>
+
+    <!-- CENTER: Map -->
+    <div id="map-container">
+      <svg id="game-map" viewBox="0 0 800 520" overflow="hidden" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="glow-red">
+            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+            <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="glow-blue">
+            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+            <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <pattern id="contested-pattern" x="0" y="0" width="10" height="10" patternUnits="userSpaceOnUse">
+            <rect width="10" height="10" fill="#3a2020"/>
+            <line x1="0" y1="0" x2="10" y2="10" stroke="#8b1a1a" stroke-width="1.5"/>
+          </pattern>
+        </defs>
+        <!-- Provinces rendered by map.js -->
+        <g id="provinces-group"></g>
+        <!-- Province labels -->
+        <g id="labels-group"></g>
+        <!-- Battle/event icons -->
+        <g id="icons-group"></g>
+      </svg>
+      <!-- Map legend -->
+      <div id="map-legend">
+        <span class="leg-item"><span class="leg-color rev"></span> Революция</span>
+        <span class="leg-item"><span class="leg-color gov"></span> Режим</span>
+        <span class="leg-item"><span class="leg-color con"></span> Линия фронта</span>
+      </div>
+      <!-- Faction side buttons -->
+      <button class="faction-btn rev-btn" onclick="UI.showFactionPanel('revolution')">✊ НФВ</button>
+      <button class="faction-btn gov-btn" onclick="UI.showFactionPanel('government')">⚜ ВИК</button>
+    </div>
+
+    <!-- RIGHT PANEL: Journal -->
+    <div id="right-panel">
+      <div class="panel-header">ЖУРНАЛ РЕШЕНИЙ</div>
+      <div id="journal-log"></div>
+      <!-- Province detail (hidden by default) -->
+      <div id="province-detail" style="display:none">
+        <div class="panel-header">ПРОВИНЦИЯ: <span id="prov-name-detail"></span></div>
+        <div id="prov-info"></div>
+        <button class="btn-close-prov" onclick="UI.closeProvincePanel()">✕ ЗАКРЫТЬ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MILITARY BAR -->
+  <div id="military-bar">
+    <div class="mil-bar-hint">Выделите подразделения на карте · Колесо мыши — приближение · ПКМ + тащить — панорама · Зум > 1.4× — военная карта
+      <span class="mil-mode-badge">🗺 Политическая карта</span>
+    </div>
+  </div>
+
+</div><!-- /game-screen -->
+
+<!-- ===== EVENT MODAL ===== -->
+<div id="event-modal" class="modal" style="display:none">
+  <div class="modal-backdrop"></div>
+  <div class="modal-panel">
+    <div class="event-category" id="event-cat"></div>
+    <h2 class="event-title" id="event-title"></h2>
+    <div class="event-portrait" id="event-portrait"></div>
+    <div class="event-text" id="event-text"></div>
+    <div class="event-choices" id="event-choices"></div>
+  </div>
+</div>
+
+<!-- ===== ENDING MODAL ===== -->
+<div id="ending-modal" class="modal" style="display:none">
+  <div class="modal-backdrop dark"></div>
+  <div class="modal-panel ending-panel">
+    <div class="ending-type" id="ending-type"></div>
+    <h1 class="ending-title" id="ending-title"></h1>
+    <div class="ending-text" id="ending-text"></div>
+    <div class="ending-stats" id="ending-stats"></div>
+    <div class="ending-buttons">
+      <button class="btn-primary" onclick="location.reload()">НОВАЯ ИГРА</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MENU OVERLAY ===== -->
+<div id="menu-overlay" class="modal" style="display:none">
+  <div class="modal-backdrop" onclick="UI.hideMenu()"></div>
+  <div class="menu-panel">
+    <h2>МЕНЮ</h2>
+    <button onclick="UI.showSaveModal(); UI.hideMenu()">💾 Сохранить игру</button>
+    <button onclick="UI.showLoadModal(); UI.hideMenu()">📂 Загрузить игру</button>
+    <button class="btn-audio" onclick="UI.toggleMusic()">🎵 <span id="music-label">Музыка: ВКЛ</span></button>
+    <button class="btn-audio" onclick="UI.toggleSFX()">🔊 <span id="sfx-label">Звук: ВКЛ</span></button>
+    <hr>
+    <button class="btn-credits-menu" onclick="document.getElementById('credits-overlay').style.display='flex'; UI.hideMenu()">🎖 КОМАНДА РАЗРАБОТЧИКОВ</button>
+    <hr>
+    <button class="btn-tomainmenu" onclick="location.reload()">🚨 В главное меню</button>
+    <button class="btn-continue-menu" onclick="UI.hideMenu()">← ПРОДОЛЖИТЬ</button>
+  </div>
+</div>
+
+<!-- ===== CREDITS ===== -->
+<div id="credits-overlay" class="modal" style="display:none">
+  <div class="modal-backdrop" onclick="document.getElementById('credits-overlay').style.display='none'"></div>
+  <div class="credits-panel">
+    <div class="credits-title">🎖 КОМАНДА ПРОЕКТА</div>
+    <div class="credits-subtitle">РЕВОЛЮЦИЯ</div>
+    <div class="credits-list">
+      <div class="credits-row">
+        <span class="credits-name">ComradeNika</span>
+        <span class="credits-role">Кодер · Инициатор проекта · Непризнанный вождь валорийской нации</span>
+      </div>
+      <div class="credits-row">
+        <span class="credits-name mira-easter-name" id="mira-easter-name" onclick="miraCreditClick(event)" title="...">Мира</span>
+        <span class="credits-role">Сценарист · Геймдизайнер · Тестировщик · Художник</span>
+      </div>
+      <div class="credits-row">
+        <span class="credits-name">Вихтор</span>
+        <span class="credits-role">Дизайнер · Художник · Граф Дракула 🧛</span>
+      </div>
+      <div class="credits-row">
+        <span class="credits-name">_Kira_1_</span>
+        <span class="credits-role">Главный лентяй-тестировщик</span>
+      </div>
+      <div class="credits-row">
+        <span class="credits-name">DEKHI</span>
+        <span class="credits-role">Тестировщик</span>
+      </div>
+      <div class="credits-row">
+        <span class="credits-name">famazy</span>
+        <span class="credits-role">Глава отдела по ничегоделанию</span>
+      </div>
+    </div>
+    <div class="credits-close" onclick="document.getElementById('credits-overlay').style.display='none'">— нажмите чтобы закрыть —</div>
+  </div>
+</div>
+
+<!-- ===== MIRA EASTER EGG ===== -->
+<div id="mira-easter-overlay" style="display:none" onclick="this.style.display='none'">
+  <button class="mira-easter-close" onclick="event.stopPropagation(); document.getElementById('mira-easter-overlay').style.display='none'">✕</button>
+  <img src="images/file_000000009610722fa8d21321e64e47c7.png" alt="secret" class="mira-easter-img">
+</div>
+
+<!-- ===== DEV MENU (toggle with F3 or DEV button during gameplay) ===== -->
+<div id="dev-menu" style="display:none">
+  <div class="dev-header">
+    <span class="dev-title">⚙ МЕНЮ РАЗРАБОТЧИКА</span>
+    <button class="dev-close-btn" onclick="DevMode.toggle()">✕</button>
+  </div>
+  <div class="dev-tabs">
+    <button class="dev-tab active" id="dev-tab-prov"      onclick="DevMode.switchTab('provinces')">ПРОВИНЦИИ</button>
+    <button class="dev-tab"        id="dev-tab-cities"    onclick="DevMode.switchTab('cities')">ГОРОДА</button>
+    <button class="dev-tab"        id="dev-tab-res"       onclick="DevMode.switchTab('resources')">РЕСУРСЫ</button>
+    <button class="dev-tab"        id="dev-tab-map"       onclick="DevMode.switchTab('map')">КАРТА</button>
+  </div>
+  <div id="dev-tab-content" class="dev-tab-content-wrap"></div>
+</div>
+
+<!-- ===== STATS PANEL (unified: Statistics | Construction | Economy) ===== -->
+<div id="stats-panel" class="modal" style="display:none">
+  <div class="modal-backdrop" onclick="UI.hideStatsPanel()"></div>
+  <div class="stats-panel-inner">
+    <div class="stats-header">
+      <span class="stats-title" id="stats-panel-title">📊 СТАТИСТИКА ГОСУДАРСТВА</span>
+      <button class="stats-close" onclick="UI.hideStatsPanel()">✕</button>
+    </div>
+    <div class="stats-tabs">
+      <button class="stats-tab active" id="stab-stats"  onclick="UI.showStatsTab('stats')">📊 СТАТИСТИКА</button>
+      <button class="stats-tab"        id="stab-build2" onclick="UI.showStatsTab('build')">⚒ СТРОИТЕЛЬСТВО</button>
+      <button class="stats-tab"        id="stab-prod"   onclick="UI.showStatsTab('production')">🔫 ПРОИЗВОДСТВО</button>
+      <button class="stats-tab"        id="stab-eco2"   onclick="UI.showStatsTab('eco')">🏭 ЭКОНОМИКА</button>
+      <button class="stats-tab"        id="stab-army"   onclick="UI.showStatsTab('army')">🪖 АРМИЯ</button>
+      <button class="stats-tab"        id="stab-deploy" onclick="UI.showStatsTab('deploy')">🚀 РАЗВЁРТЫВАНИЕ</button>
+    </div>
+    <div id="stats-tab-content"></div>
+  </div>
+</div>
+
+<!-- ===== SAVE MODAL ===== -->
+<div id="save-modal" class="modal" style="display:none">
+  <div class="modal-backdrop" onclick="UI.hideSaveModal()"></div>
+  <div class="save-load-panel">
+    <div class="sl-header">
+      <span>💾 СОХРАНЕНИЕ</span>
+      <button onclick="UI.hideSaveModal()">✕</button>
+    </div>
+    <div class="sl-tabs">
+      <button class="sl-tab active" id="sl-save-game-tab" onclick="UI.setSaveTab('game')">💾 СОХРАНЕНИЯ ИГРЫ</button>
+      <button class="sl-tab"        id="sl-save-setup-tab" onclick="UI.setSaveTab('setup')">⚙ СЕТАПЫ</button>
+    </div>
+    <div id="save-slots-content"></div>
+  </div>
+</div>
+
+<!-- ===== LOAD MODAL ===== -->
+<div id="load-modal" class="modal" style="display:none">
+  <div class="modal-backdrop" onclick="UI.hideLoadModal()"></div>
+  <div class="save-load-panel">
+    <div class="sl-header">
+      <span>📂 ЗАГРУЗКА</span>
+      <button onclick="UI.hideLoadModal()">✕</button>
+    </div>
+    <div class="sl-tabs">
+      <button class="sl-tab active" id="sl-load-game-tab" onclick="UI.setLoadTab('game')">💾 СОХРАНЕНИЯ ИГРЫ</button>
+      <button class="sl-tab"        id="sl-load-setup-tab" onclick="UI.setLoadTab('setup')">⚙ СЕТАПЫ</button>
+    </div>
+    <div id="load-slots-content"></div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/map.js"></script>
+<script src="js/events.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/military.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/dev.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/game.js"></script><script>
+(function(){
+  var _mc = 0;
+  window.miraCreditClick = function(e) {
+    e.stopPropagation();
+    _mc++;
+    var el = document.getElementById('mira-easter-name');
+    el.style.transform = 'scale(1.2)';
+    setTimeout(function(){ el.style.transform = ''; }, 120);
+    if (_mc >= 10) {
+      _mc = 0;
+      document.getElementById('mira-easter-overlay').style.display = 'flex';
+    }
+  };
+})();
+</script></body>
+</html>
