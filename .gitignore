@@ -1,7 +1,5 @@
-node_modules/
-dist/
-dist_old/
+﻿game/
 release-pkg/
 release/
-*.log
+node_modules/
 .venv/
