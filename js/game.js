@@ -243,6 +243,8 @@ const Game = (() => {
 
     Object.values(units).forEach(u => {
       if (u.side !== 'revolution' || u.health <= 0 || u.equipment >= 100) return;
+      // Encircled units cannot receive supply — they're cut off from the logistics chain
+      if (u.encircled) return;
       const deficit = 100 - u.equipment;
 
       // Rifles — primary equipment resupply (infantry & artillery)

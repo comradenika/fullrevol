@@ -55,8 +55,9 @@ const MilitarySystem = (() => {
   let _sel       = new Set(); // selected revolution unit IDs
   let _uid       = 1;         // unit id counter
   let _aid       = 1;         // army id counter
-  let _govTick   = 0;         // spawn counter
-  let _indicators = {};       // provId → {status,count,x,y}
+  let _govTick      = 0;         // spawn counter
+  let _indicators   = {};       // provId → {status,count,x,y}
+  let _encircleTick = 0;         // counter for encirclement checks (every 5 ticks)
 
   // ─── Sub-tick interpolation state ────────────────────────────────────────
   let _lastTickMs     = 0;    // performance.now() at end of last gameTick
@@ -92,7 +93,8 @@ const MilitarySystem = (() => {
       combatTicks: 0,
       retreatDir:  null,
       retreatAge:  0,
-      lastHitAge:  99
+      lastHitAge:  99,
+      encircled:   false   // true when cut off from faction's supply line
     };
     _units[u.id] = u;
     return u;
@@ -273,6 +275,84 @@ const MilitarySystem = (() => {
     if (u.morale < base) u.morale = Math.min(base, u.morale + 0.40);
   }
 
+  // ─── Encirclement helpers ─────────────────────────────────────────────────
+
+  /**
+   * Returns the province that physically contains unit u (bbox-based).
+   * Falls back to null if no province matches.
+   */
+  function getUnitProvince(u) {
+    if (typeof Game === 'undefined' || !Game.state) return null;
+    if (typeof MapRenderer === 'undefined') return null;
+    for (const prov of Game.state.provinces) {
+      const bb = MapRenderer.getProvinceBBox(prov.id);
+      if (!bb) continue;
+      if (u.x >= bb.x && u.x <= bb.x + bb.width &&
+          u.y >= bb.y && u.y <= bb.y + bb.height) return prov;
+    }
+    return null;
+  }
+
+  /**
+   * Returns true when the unit is cut off from its side's contiguous territory.
+   * Uses province-adjacency BFS: a unit is encircled when neither its province
+   * nor any reachable province (through same-side provinces) belongs to the
+   * largest connected body of friendly territories.
+   */
+  function isUnitEncircled(u) {
+    if (typeof Game === 'undefined' || !Game.state) return false;
+    const getN  = Game.getNeighborIds || (() => []);
+    const provs = Game.state.provinces;
+
+    const unitProv = getUnitProvince(u);
+    if (!unitProv) return false;
+
+    const friendlyIds = new Set(provs.filter(p => p.capitalCitySide === u.side).map(p => p.id));
+    if (!friendlyIds.size) return true;
+
+    // Build connected components among friendly provinces
+    const visited  = new Set();
+    let   largest  = new Set();
+    for (const startId of friendlyIds) {
+      if (visited.has(startId)) continue;
+      const comp = new Set();
+      const q    = [startId];
+      while (q.length) {
+        const id = q.shift();
+        if (comp.has(id)) continue;
+        comp.add(id); visited.add(id);
+        for (const nid of getN(id)) {
+          if (!comp.has(nid) && friendlyIds.has(nid)) q.push(nid);
+        }
+      }
+      if (comp.size > largest.size) largest = comp;
+    }
+
+    // Unit in a friendly province → encircled only if that province is an island
+    if (friendlyIds.has(unitProv.id)) return !largest.has(unitProv.id);
+
+    // Unit in enemy territory → encircled if no adjacent province is in main body
+    for (const nid of getN(unitProv.id)) {
+      if (largest.has(nid)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Compute own vs enemy effective strength within `radius` px of unit u.
+   * Returns { own, enemy, ratio }.
+   */
+  function computeLocalStrength(u, radius) {
+    let own = 0, enemy = 0;
+    Object.values(_units).forEach(e => {
+      if (e.health <= 0) return;
+      if (dist(u, e) > radius) return;
+      const s = (e.health / e.maxHealth) * (e.armor / 100 + 0.05);
+      if (e.side === u.side) own += s; else enemy += s;
+    });
+    return { own, enemy, ratio: own / (enemy + 0.05) };
+  }
+
   // ─── Government AI — STRATEGIC LAYER ─────────────────────────────────────
 
   // Province strategic value (used when choosing attack targets)
@@ -440,6 +520,23 @@ const MilitarySystem = (() => {
     const revs = all.filter(e => e.side === 'revolution' && e.health > 0);
     const govs = all.filter(e => e.side === 'government' && e.health > 0 && e !== u);
 
+    // ── Local tactical override (precedes phase-based logic) ──────────────
+    const localRange = RANGED_RANGE * 2; // 256px
+    const lb         = computeLocalStrength(u, localRange);
+    const nearRevs   = revs.filter(e => dist(u, e) < localRange);
+
+    // Tactical retreat: local enemy dominance — fall back regardless of phase
+    if (lb.ratio < 0.45 && nearRevs.length > 0 && u.state !== 'retreating') {
+      startRetreat(u);
+      return;
+    }
+    // Local breakthrough: dominant locally — push aggressively
+    if (lb.ratio > 2.0 && nearRevs.length > 0) {
+      u.stance = 'aggressive';
+      const tgt = _bestEnemy(u, revs, RANGED_RANGE * 3.0);
+      if (tgt) { u.target = tgt.id; u.state = 'fighting'; return; }
+    }
+
     // Artillery always uses ranged mode; try to stay ~70px behind nearest infantry ally
     if (u.type === 'artillery') {
       u.combatMode = 'ranged';
@@ -556,6 +653,48 @@ const MilitarySystem = (() => {
     });
   }
 
+  /**
+   * Autonomous tactical AI for idle revolution units.
+   * Evaluates local strength balance and either:
+   *   – advances / creates breakthrough when locally dominant,
+   *   – retreats when significantly outnumbered locally.
+   * Fires only for idle units; fighting/retreating/moving units are skipped.
+   */
+  function revUnitTacticalAI(u, enemies) {
+    if (!enemies.length) return;
+    const localRange = RANGED_RANGE * 2; // 256px tactical awareness radius
+    const lb         = computeLocalStrength(u, localRange);
+    const nearEnemies = enemies.filter(e => dist(u, e) < localRange);
+
+    if (!nearEnemies.length) {
+      // No nearby threat — try to close with the general front if army has no orders
+      const nearest = enemies.reduce(
+        (b, e) => (b === null || dist(u, e) < dist(u, b)) ? e : b, null
+      );
+      // Only advance if no army gives orders and there's a target within scouting range
+      if (nearest && dist(u, nearest) < GOV_DETECT * 2 && u.armyId === null) {
+        const tgt = _bestEnemy(u, enemies, GOV_DETECT * 2);
+        if (tgt) { u.target = tgt.id; u.state = 'fighting'; }
+      }
+      return;
+    }
+
+    // ── Tactical retreat: locally outnumbered ──────────────────────────────
+    if (lb.ratio < 0.55) {
+      startRetreat(u);
+      return;
+    }
+
+    // ── Breakthrough / advance: locally dominant ───────────────────────────
+    const tgtRange = lb.ratio > 1.8 ? RANGED_RANGE * 3.5 : RANGED_RANGE; // breakthrough reach
+    const tgt = _bestEnemy(u, enemies, tgtRange);
+    if (tgt) {
+      u.target = tgt.id;
+      u.state  = 'fighting';
+      u.stance = lb.ratio > 2.5 ? 'aggressive' : (lb.ratio > 1.5 ? 'balanced' : 'careful');
+    }
+  }
+
   // ─── Main tick ────────────────────────────────────────────────────────────
   function gameTick() {
     if (typeof Game === 'undefined' || !Game.state || Game.state.paused) return;
@@ -599,7 +738,12 @@ const MilitarySystem = (() => {
         case 'idle':
         default:
           recover(u);
-          if (u.side === 'government') govUnitAI(u, all);
+          if (u.side === 'government') {
+            govUnitAI(u, all);
+          } else {
+            const govEnemies = all.filter(e => e.side === 'government' && e.health > 0);
+            revUnitTacticalAI(u, govEnemies);
+          }
       }
     });
 
@@ -629,6 +773,37 @@ const MilitarySystem = (() => {
 
     // Remove dead
     all.forEach(u => { if (u.health <= 0) killUnit(u.id); });
+
+    // ── Encirclement detection (every 5 ticks) ───────────────────────────────
+    _encircleTick++;
+    if (_encircleTick >= 5) {
+      _encircleTick = 0;
+      const alive = Object.values(_units).filter(u => u.health > 0);
+      alive.forEach(u => {
+        const wasEncircled = u.encircled;
+        u.encircled = isUnitEncircled(u);
+        if (u.encircled && !wasEncircled && typeof UI !== 'undefined') {
+          const icon = u.side === 'revolution' ? '🔴' : '🔵';
+          UI.addLog(
+            `${icon} Дивизия окружена — снабжение отрезано!`,
+            u.side === 'revolution' ? 'bad' : 'good'
+          );
+        }
+      });
+    }
+
+    // ── Encirclement supply penalties (every tick) ───────────────────────────
+    // Surrounded units: equipment degrades rapidly, morale collapses,
+    // and units suffering extreme shortages bleed health (attrition/starvation).
+    Object.values(_units).forEach(u => {
+      if (u.health <= 0 || !u.encircled) return;
+      u.equipment = Math.max(0, u.equipment - 1.5);   // ~67 ticks to run dry
+      u.morale    = Math.max(1, u.morale    - 0.8);   // morale collapses fast
+      if (u.equipment < 10) {
+        u.health  = Math.max(0, u.health   - 0.35);   // starvation / attrition
+        u.armor   = Math.max(0, u.armor    - 0.5);    // can't maintain armour
+      }
+    });
 
     // Gov reinforcements
     _govTick++;
@@ -894,6 +1069,7 @@ const MilitarySystem = (() => {
     _uid    = 1;
     _aid    = 1;
     _govTick        = 0;
+    _encircleTick   = 0;
     _indicators     = {};
     _govPhase       = 'hold';
     _govTarget      = null;
